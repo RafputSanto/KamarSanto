@@ -1,0 +1,14 @@
+# Konfigurasi Gitleaks untuk deteksi rahasia/kredensial di repo.
+# Dipakai di Fase 3 (CI/CD) dan bisa dijalankan lokal.
+title = "Kamar Santo Gitleaks Config"
+
+[extend]
+# Pakai aturan bawaan Gitleaks sebagai dasar
+useDefault = true
+
+[allowlist]
+description = "File contoh yang memang berisi placeholder, bukan rahasia asli"
+paths = [
+  '''\.env\.example$''',
+  '''README\.md$''',
+]
