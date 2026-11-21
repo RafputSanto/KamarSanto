@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { api, rupiah } from '@/lib/api';
+import Link from 'next/link';
 
 type Room = {
   id: string;
@@ -49,6 +50,12 @@ export default function HomePage() {
                 {rupiah(room.monthly_price)}
                 <span className="text-sm font-normal text-slate-500"> / bulan</span>
               </p>
+                            <Link
+                href={`/rooms/${room.id}`}
+                className="mt-4 block rounded-md bg-slate-900 py-2 text-center text-sm font-medium text-white hover:bg-slate-700"
+              >
+                Pesan kamar ini
+              </Link>
             </div>
           ))}
         </div>
