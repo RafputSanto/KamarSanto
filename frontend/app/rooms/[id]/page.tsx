@@ -123,7 +123,7 @@ function RoomDetail() {
 
         {booking ? (
           <div className="mt-6 rounded-lg border border-emerald-200 bg-emerald-50 p-6">
-            <h2 className="text-lg font-semibold text-emerald-800">Kamar berhasil ditahan untukmu!</h2>
+            <h2 className="text-lg font-semibold text-emerald-800">Kamar berhasil di-booking!</h2>
             <p className="mt-2 text-sm text-emerald-900">
               Periode: {fmt(booking.start_date)} sampai {fmt(booking.end_date)}
             </p>
@@ -203,7 +203,7 @@ function RoomDetail() {
               disabled={busy || !available || !loggedIn}
               className="mt-5 w-full rounded-md bg-slate-900 py-2 font-medium text-white disabled:opacity-40"
             >
-              {busy ? 'Memproses...' : 'Pesan & tahan kamar 15 menit'}
+              {busy ? 'Memproses...' : 'Pesan sekarang'}
             </button>
           </div>
         )}
