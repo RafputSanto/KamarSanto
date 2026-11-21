@@ -10,6 +10,7 @@ const router = Router();
 // Semua endpoint admin butuh role admin — RBAC di server (Ancaman #10).
 router.use(requireRole('admin'));
 
+// Semua booking dari semua penyewa, lengkap dengan email penyewanya
 router.get('/bookings', async (_req, res) => {
   const result = await pool.query(
     `SELECT b.id, b.user_id, u.email, b.room_id, b.status, b.total_price, b.start_date, b.end_date
@@ -19,6 +20,7 @@ router.get('/bookings', async (_req, res) => {
   res.json(result.rows);
 });
 
+// Ubah harga per bulan sebuah kamar
 const priceSchema = z.object({ monthlyPrice: z.number().positive() });
 router.patch('/rooms/:id/price', validate(priceSchema), async (req, res) => {
   const id = Number(req.params.id);
@@ -29,10 +31,13 @@ router.patch('/rooms/:id/price', validate(priceSchema), async (req, res) => {
   res.json({ ok: true });
 });
 
+// Jejak audit, lengkap dengan email pelakunya
 router.get('/audit-logs', async (_req, res) => {
   const result = await pool.query(
-    `SELECT id, actor_id, action, object_type, object_id, ip, created_at
-     FROM audit_logs ORDER BY created_at DESC LIMIT 200`
+    `SELECT a.id, a.actor_id, u.email AS actor_email, a.action, a.object_type,
+            a.object_id, a.ip, a.created_at
+     FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_id
+     ORDER BY a.created_at DESC LIMIT 200`
   );
   res.json(result.rows);
 });
