@@ -80,9 +80,14 @@ router.post('/logout', (req, res) => {
   });
 });
 
-router.get('/me', (req, res) => {
+router.get('/me', async (req, res) => {
   if (!req.session.userId) return res.status(401).json({ error: 'Belum login' });
-  res.json({ id: req.session.userId, role: req.session.role });
+  const result = await pool.query(
+    'SELECT id, email, full_name, role FROM users WHERE id=$1',
+    [req.session.userId]
+  );
+  if (result.rowCount === 0) return res.status(401).json({ error: 'Belum login' });
+  res.json(result.rows[0]);
 });
 
 export default router;

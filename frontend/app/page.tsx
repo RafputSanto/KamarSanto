@@ -26,15 +26,6 @@ export default function HomePage() {
 
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b bg-white">
-        <div className="mx-auto max-w-5xl px-6 py-5">
-          <h1 className="text-2xl font-bold">Kamar Santo</h1>
-          <p className="text-sm text-slate-500">
-            Reservasi kamar kos · 18 kamar · paket 3, 6, dan 12 bulan
-          </p>
-        </div>
-      </header>
-
       <section className="mx-auto max-w-5xl px-6 py-8">
         <h2 className="mb-4 text-lg font-semibold">Daftar Kamar</h2>
 
