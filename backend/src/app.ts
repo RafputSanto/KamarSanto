@@ -60,5 +60,8 @@ app.use('/api/admin', adminRoutes);
 app.use((err: any, req: any, res: any, _next: any) => {
   logger.error({ err }, 'Unhandled error');
   if (res.headersSent) return;
-  res.status(500).json({ error: 'Terjadi kesalahan server' });
+  res.status(500).json({
+    error: 'Terjadi kesalahan server',
+    ...(config.isProd ? {} : { detail: String(err?.message ?? err) }),
+  });
 });
