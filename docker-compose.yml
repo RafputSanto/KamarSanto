@@ -1,0 +1,62 @@
+name: kamar-santo
+
+services:
+  # ---------- Database ----------
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      # data disimpan di volume supaya tidak hilang saat container dihapus
+      - db_data:/var/lib/postgresql/data
+      # init.sql otomatis dijalankan saat database pertama kali dibuat
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    networks:
+      - db_net            # HANYA di jaringan internal, tanpa "ports:"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ---------- Backend API ----------
+  backend:
+    build: ./backend
+    image: kamar-santo-backend
+    restart: unless-stopped
+    environment:
+      # "db" adalah nama service di atas; Docker yang menerjemahkannya jadi alamat IP
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      SESSION_SECRET: ${SESSION_SECRET}
+      PORT: "8080"
+      NODE_ENV: development       # sementara; jadi production setelah Nginx + HTTPS terpasang
+      CORS_ORIGIN: http://localhost:3000
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy   # tunggu database benar-benar siap
+    networks:
+      - app_net
+      - db_net
+    ports:
+      - "127.0.0.1:8081:8080"   # sementara untuk uji; nanti dihapus saat Nginx dipasang
+    # --- hardening container ---
+    read_only: true              # sistem file container tidak bisa diubah
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL                      # buang semua hak istimewa Linux
+    security_opt:
+      - no-new-privileges:true   # proses tidak bisa menaikkan hak aksesnya
+
+networks:
+  app_net:
+  db_net:
+    internal: true               # tidak terhubung ke internet / luar
+
+volumes:
+  db_data:
+  
