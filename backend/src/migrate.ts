@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { Client } from 'pg';
 import { config } from './config';
+import { pool } from './db';
 
 // Membuat database bila belum ada, lalu menjalankan db/init.sql.
 async function ensureDatabase() {
@@ -22,7 +23,6 @@ async function ensureDatabase() {
 }
 
 async function runSchema() {
-  const { pool } = await import('./db');
   const sqlPath = path.join(__dirname, '..', '..', 'db', 'init.sql');
   const sql = fs.readFileSync(sqlPath, 'utf8');
   await pool.query(sql);

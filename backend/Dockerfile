@@ -1,0 +1,35 @@
+# ============ Tahap 1: BUILD (compile TypeScript -> JavaScript) ============
+FROM node:24-alpine AS build
+WORKDIR /app
+
+# Salin daftar dependensi dulu, supaya layer npm ci bisa di-cache
+COPY package.json package-lock.json ./
+RUN npm ci
+
+# Salin kode sumber lalu compile ke folder dist/
+COPY tsconfig.json ./
+COPY src ./src
+RUN npm run build
+
+# ============ Tahap 2: RUNTIME (image akhir yang kecil) ============
+FROM node:24-alpine AS runtime
+ENV NODE_ENV=production
+WORKDIR /app
+
+# Hanya dependensi produksi (tanpa TypeScript, tsx, @types)
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+
+# Ambil hasil compile dari tahap 1, kode .ts tidak ikut
+COPY --from=build /app/dist ./dist
+
+# Jalan sebagai user biasa, bukan root (Ancaman #15)
+USER node
+
+EXPOSE 8080
+
+# Docker mengecek kesehatan container secara berkala
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:8080/api/health || exit 1
+
+CMD ["node", "dist/server.js"]
