@@ -143,3 +143,47 @@ jobs:
         with:
           name: trivy-${{ matrix.service }}
           path: trivy-${{ matrix.service }}.txt
+
+
+  dast:
+    name: DAST (OWASP ZAP baseline)
+    needs: [container-scan]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Buat .env sementara untuk CI (secret acak, tidak disimpan)
+        run: |
+          cat > .env <<EOF
+          POSTGRES_USER=kamar_santo
+          POSTGRES_PASSWORD=$(openssl rand -hex 16)
+          POSTGRES_DB=kamar_santo
+          SESSION_SECRET=$(openssl rand -hex 32)
+          ADMIN_PASSWORD=$(openssl rand -hex 12)
+          EOF
+
+      - name: Jalankan stack (tunggu sampai healthy)
+        run: docker compose up -d --build --wait
+
+      - name: "ZAP baseline scan (gate: gagal jika ada FAIL)"
+        run: |
+          mkdir -p zap && chmod 777 zap
+          docker run --rm --network host \
+            -v "$PWD/zap:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:2.17.0 \
+            zap-baseline.py -t https://localhost -r zap-report.html -I
+
+      - name: Log container jika gagal
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Upload laporan ZAP
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-report
+          path: zap/zap-report.html
+
+      - name: Matikan stack
+        if: always()
+        run: docker compose down -v
