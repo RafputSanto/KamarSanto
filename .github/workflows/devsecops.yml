@@ -84,6 +84,11 @@ jobs:
         run: pip install checkov==3.4.6
       - name: Pindai Dockerfile & workflow GitHub Actions
         run: checkov -d . --framework dockerfile github_actions --compact --quiet
+      - name: Validasi config & alert rules Prometheus (promtool)
+        run: >
+          docker run --rm -v "$PWD/monitoring/prometheus:/cfg:ro"
+          --entrypoint promtool prom/prometheus:v3.13.5
+          check config /cfg/prometheus.yml
 
   # ================= 5. BUILD (quality gate) =================
   build:

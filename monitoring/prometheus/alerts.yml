@@ -1,0 +1,45 @@
+groups:
+  - name: kamar-santo-security
+    rules:
+      - alert: LoginBruteForce
+        expr: sum(increase(auth_login_attempts_total{result="failure"}[5m])) > 5
+        labels:
+          severity: critical
+        annotations:
+          summary: "Indikasi brute force / credential stuffing pada login"
+          description: "{{ $value | humanize }} login gagal dalam 5 menit terakhir (ambang: 5)."
+
+      - alert: LoginRateLimited
+        expr: sum(increase(auth_login_attempts_total{result="blocked"}[5m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Rate limiter login aktif memblokir request"
+          description: "{{ $value | humanize }} percobaan login diblokir dalam 5 menit terakhir."
+
+      - alert: DoubleBookingAttempt
+        expr: sum(increase(booking_conflicts_total[15m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Percobaan double booking ditolak database"
+          description: "{{ $value | humanize }} booking bentrok ditolak dalam 15 menit terakhir (kemungkinan bypass UI / race condition)."
+
+      - alert: HighErrorRate
+        expr: (sum(rate(http_requests_total{status=~"5.."}[5m])) or vector(0)) / sum(rate(http_requests_total[5m])) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Rasio error 5xx di atas 5%"
+          description: "Rasio 5xx saat ini {{ $value | humanizePercentage }}."
+
+      - alert: BackendDown
+        expr: up{job="kamar-santo-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Backend Kamar Santo tidak bisa di-scrape"
+          description: "Target {{ $labels.instance }} DOWN lebih dari 1 menit."
+          
