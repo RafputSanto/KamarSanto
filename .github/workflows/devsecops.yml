@@ -155,7 +155,7 @@ jobs:
           name: trivy-${{ matrix.service }}
           path: trivy-${{ matrix.service }}.txt
 
-
+  # ================= 7. SMOKE TEST + DAST =================
   dast:
     name: DAST (OWASP ZAP baseline)
     needs: [container-scan]
@@ -176,6 +176,21 @@ jobs:
 
       - name: Jalankan stack (tunggu sampai healthy)
         run: docker compose up -d --build --wait
+
+      # Action item postmortem #1: healthcheck hijau belum tentu fitur utama jalan.
+      - name: Smoke test endpoint utama
+        run: |
+          check() {
+            code=$(curl -sk -o /tmp/body -w "%{http_code}" "https://localhost$1")
+            echo "$1 -> $code"
+            [ "$code" = "200" ] || { echo "GAGAL: $1"; cat /tmp/body; exit 1; }
+          }
+          check /api/health
+          check /api/rooms/plans
+          check /api/rooms
+          rooms=$(jq 'length' /tmp/body)
+          echo "Jumlah kamar: $rooms"
+          [ "$rooms" -eq 18 ] || { echo "GAGAL: jumlah kamar $rooms, seharusnya 18"; exit 1; }
 
       - name: "ZAP baseline scan (gate: gagal jika ada FAIL)"
         run: |
@@ -199,3 +214,4 @@ jobs:
       - name: Matikan stack
         if: always()
         run: docker compose down -v
+        
