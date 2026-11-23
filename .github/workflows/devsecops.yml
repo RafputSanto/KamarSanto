@@ -104,4 +104,42 @@ jobs:
       - name: Build
         working-directory: ${{ matrix.app }}
         run: npm run build
-        
+
+  # ================= 6. CONTAINER SCAN =================
+  container-scan:
+    name: "Container scan (Trivy) ${{ matrix.service }}"
+    needs: [build]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [backend, frontend, nginx]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pasang Trivy (versi & checksum dikunci)
+        env:
+          TRIVY_VERSION: 0.70.0
+          TRIVY_SHA256: 8b4376d5d6befe5c24d503f10ff136d9e0c49f9127a4279fd110b727929a5aa9
+        run: |
+          curl -sSLo trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum -c -
+          tar -xzf trivy.tar.gz trivy
+          ./trivy --version
+      - name: Build image ${{ matrix.service }}
+        run: docker build -t kamar-santo-${{ matrix.service }}:ci ./${{ matrix.service }}
+      - name: Laporan lengkap (semua tingkat, untuk arsip)
+        run: >
+          ./trivy image --scanners vuln,secret
+          --format table --output trivy-${{ matrix.service }}.txt
+          kamar-santo-${{ matrix.service }}:ci
+      - name: Quality gate (gagal jika ada HIGH/CRITICAL yang sudah ada perbaikannya)
+        run: >
+          ./trivy image --scanners vuln,secret
+          --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          kamar-santo-${{ matrix.service }}:ci
+      - name: Unggah laporan Trivy
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-${{ matrix.service }}
+          path: trivy-${{ matrix.service }}.txt
