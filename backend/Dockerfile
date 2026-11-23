@@ -18,7 +18,10 @@ WORKDIR /app
 
 # Hanya dependensi produksi (tanpa TypeScript, tsx, @types)
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+RUN apk upgrade --no-cache \
+ && npm ci --omit=dev \
+ && npm cache clean --force \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 # Ambil hasil compile dari tahap 1, kode .ts tidak ikut
 COPY --from=build /app/dist ./dist
