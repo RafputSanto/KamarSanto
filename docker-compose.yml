@@ -78,13 +78,64 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # ---------- Monitoring: Prometheus ----------
+  prometheus:
+    image: prom/prometheus:v3.13.5      # versi LTS, di-pin
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prom_data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"           # hanya bisa dibuka dari laptop sendiri
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - app_net                         # untuk scrape backend:8080/metrics
+      - monitor_net                     # untuk diakses Grafana
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  # ---------- Monitoring: Grafana ----------
+  grafana:
+    image: grafana/grafana:13.3.1
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+    ports:
+      - "127.0.0.1:3001:3000"           # hanya bisa dibuka dari laptop sendiri
+    depends_on:
+      - prometheus
+    networks:
+      - monitor_net                     # tidak bisa menyentuh backend/db langsung
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
 networks:
   edge_net:            # jaringan menghadap luar, hanya Nginx
   app_net:
     internal: true     # Nginx <-> frontend <-> backend, tanpa akses internet
   db_net:
     internal: true     # backend <-> database, tanpa akses internet
+  monitor_net:         # Prometheus <-> Grafana (+ UI lokal di 127.0.0.1)
 
 volumes:
   db_data:
+  prom_data:
+  grafana_data:
   

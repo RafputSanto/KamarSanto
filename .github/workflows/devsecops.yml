@@ -166,6 +166,7 @@ jobs:
           POSTGRES_DB=kamar_santo
           SESSION_SECRET=$(openssl rand -hex 32)
           ADMIN_PASSWORD=$(openssl rand -hex 12)
+          GRAFANA_ADMIN_PASSWORD=$(openssl rand -hex 12)
           EOF
 
       - name: Jalankan stack (tunggu sampai healthy)
