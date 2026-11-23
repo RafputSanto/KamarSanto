@@ -8,13 +8,17 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # ================= 1. SECRET SCANNING =================
   secret-scan:
     name: "Secret scan (Gitleaks)"
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - name: Pasang Gitleaks (versi & checksum dikunci)
@@ -36,7 +40,7 @@ jobs:
     container:
       image: semgrep/semgrep
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Semgrep (gagal jika ada temuan tingkat ERROR)
         run: >
           semgrep scan
@@ -57,10 +61,12 @@ jobs:
       matrix:
         app: [backend, frontend]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
+          cache: npm
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
       - name: npm audit (gagal jika ada HIGH/CRITICAL)
         working-directory: ${{ matrix.app }}
         run: npm audit --audit-level=high
@@ -70,8 +76,8 @@ jobs:
     name: "IaC scan (Checkov)"
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Pasang Checkov (versi dikunci)
@@ -88,8 +94,8 @@ jobs:
       matrix:
         app: [backend, frontend]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
@@ -115,7 +121,7 @@ jobs:
       matrix:
         service: [backend, frontend, nginx]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Pasang Trivy (versi & checksum dikunci)
         env:
           TRIVY_VERSION: 0.70.0
@@ -139,7 +145,7 @@ jobs:
           kamar-santo-${{ matrix.service }}:ci
       - name: Unggah laporan Trivy
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: trivy-${{ matrix.service }}
           path: trivy-${{ matrix.service }}.txt
@@ -150,7 +156,7 @@ jobs:
     needs: [container-scan]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Buat .env sementara untuk CI (secret acak, tidak disimpan)
         run: |
@@ -179,7 +185,7 @@ jobs:
 
       - name: Upload laporan ZAP
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: zap-report
           path: zap/zap-report.html
