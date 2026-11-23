@@ -14,6 +14,7 @@ import roomRoutes from './routes/rooms';
 import bookingRoutes from './routes/bookings';
 import paymentRoutes from './routes/payments';
 import adminRoutes from './routes/admin';
+import { register, metricsMiddleware } from './metrics';
 
 const PgSession = connectPgSimple(session);
 export const app = express();
@@ -23,6 +24,13 @@ app.use(pinoHttp({ logger }));
 
 // Security headers (Ancaman #9). CORP cross-origin agar frontend di port lain bisa fetch.
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+
+app.use(metricsMiddleware);
+
+app.get('/metrics', async (_req, res) => {
+  res.set('Content-Type', register.contentType);
+  res.end(await register.metrics());
+});
 
 app.use(express.json({ limit: '100kb' }));
 app.use(cors({ origin: config.corsOrigin, credentials: true }));
