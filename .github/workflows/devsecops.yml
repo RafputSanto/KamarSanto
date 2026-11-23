@@ -1,0 +1,88 @@
+name: DevSecOps Pipeline
+
+on:
+  push:
+    branches: ["**"]      # jalan di setiap push ke branch mana pun
+  workflow_dispatch:      # bisa juga dijalankan manual dari tab Actions
+
+permissions:
+  contents: read          # least privilege: pipeline hanya boleh MEMBACA repo
+
+jobs:
+  # ================= 1. SECRET SCANNING =================
+  secret-scan:
+    name: "Secret scan (Gitleaks)"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # ambil SELURUH riwayat commit, bukan cuma yang terakhir
+      - name: Pasang Gitleaks
+        run: |
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz | tar -xz gitleaks
+          ./gitleaks version
+      - name: Pindai seluruh riwayat git
+        run: ./gitleaks git . --config .gitleaks.toml --redact --verbose
+
+  # ================= 2. SAST =================
+  sast:
+    name: "SAST (Semgrep)"
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+      - name: Semgrep (gagal jika ada temuan tingkat ERROR)
+        run: >
+          semgrep scan
+          --config p/owasp-top-ten
+          --config p/javascript
+          --config p/typescript
+          --config p/nodejsscan
+          --severity ERROR
+          --error
+          backend/src frontend/app frontend/lib frontend/components
+
+  # ================= 3. SCA =================
+  sca:
+    name: "SCA npm audit (${{ matrix.app }})"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: npm audit (gagal jika ada HIGH/CRITICAL)
+        working-directory: ${{ matrix.app }}
+        run: npm audit --audit-level=high
+
+  # ================= 4. BUILD (quality gate) =================
+  build:
+    name: "Build ${{ matrix.app }}"
+    needs: [secret-scan, sast, sca]   # hanya jalan jika SEMUA pemeriksaan keamanan lolos
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        app: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
+      - name: Install dependensi
+        working-directory: ${{ matrix.app }}
+        run: npm ci
+      - name: Lint
+        if: matrix.app == 'frontend'
+        working-directory: frontend
+        run: npm run lint
+      - name: Build
+        working-directory: ${{ matrix.app }}
+        run: npm run build
+        
