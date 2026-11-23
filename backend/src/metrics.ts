@@ -26,6 +26,10 @@ export const loginAttempts = new client.Counter({
   registers: [register],
 });
 
+// Inisialisasi semua label ke 0 agar seri sudah ada sejak awal.
+// Tanpa ini, lonjakan pertama (mis. "blocked") tidak terhitung oleh increase()/rate().
+for (const result of ['success', 'failure', 'blocked']) loginAttempts.inc({ result }, 0);
+
 export const bookingConflicts = new client.Counter({
   name: 'booking_conflicts_total',
   help: 'Booking ditolak karena bentrok (anti double booking)',
