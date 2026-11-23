@@ -5,6 +5,7 @@ import rateLimit from 'express-rate-limit';
 import { pool } from '../db';
 import { validate } from '../middleware/validate';
 import { writeAudit } from '../audit';
+import { loginAttempts } from '../metrics';
 
 const router = Router();
 
@@ -15,6 +16,11 @@ const loginLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Terlalu banyak percobaan login, coba lagi nanti' },
+  // Catat juga percobaan yang diblokir rate limiter (sinyal brute force).
+  handler: (_req, res, _next, options) => {
+    loginAttempts.inc({ result: 'blocked' });
+    res.status(options.statusCode).json(options.message);
+  },
 });
 
 const registerSchema = z.object({
@@ -50,7 +56,10 @@ router.post('/login', loginLimiter, validate(loginSchema), async (req, res) => {
     [email]
   );
   const user = result.rows[0];
-  const invalid = () => res.status(401).json({ error: 'Email atau password salah' });
+  const invalid = () => {
+    loginAttempts.inc({ result: 'failure' }); // metrik: login gagal
+    return res.status(401).json({ error: 'Email atau password salah' });
+  };
 
   // Pesan error seragam agar tidak membocorkan email mana yang terdaftar.
   if (!user) {
@@ -69,6 +78,7 @@ router.post('/login', loginLimiter, validate(loginSchema), async (req, res) => {
     req.session.userId = user.id;
     req.session.role = user.role;
     writeAudit({ actorId: user.id, action: 'LOGIN_SUCCESS', objectType: 'user', objectId: user.id, ip: req.ip });
+    loginAttempts.inc({ result: 'success' }); // metrik: login berhasil
     res.json({ id: user.id, role: user.role });
   });
 });

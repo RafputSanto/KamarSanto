@@ -5,6 +5,7 @@ import { requireAuth } from '../middleware/auth';
 import { validate } from '../middleware/validate';
 import { computeTotalPrice } from '../pricing';
 import { writeAudit } from '../audit';
+import { bookingConflicts } from '../metrics';
 
 const router = Router();
 
@@ -55,6 +56,7 @@ router.post('/', requireAuth, validate(createSchema), async (req, res) => {
     await client.query('ROLLBACK');
     if (e.code === '23P01') {
       // exclusion_violation → kamar sudah dipesan untuk periode itu
+      bookingConflicts.inc(); // metrik: percobaan double booking ditolak
       return res.status(409).json({ error: 'Kamar sudah dipesan untuk periode tersebut' });
     }
     throw e;
