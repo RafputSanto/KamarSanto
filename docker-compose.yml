@@ -30,7 +30,7 @@ services:
       SESSION_SECRET: ${SESSION_SECRET}
       PORT: "8080"
       NODE_ENV: production              # cookie Secure + Origin wajib
-      CORS_ORIGIN: https://localhost    # alamat yang dibuka di browser
+      CORS_ORIGIN: ${PUBLIC_ORIGIN:-https://localhost}   # alamat yang dibuka di browser
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
     depends_on:
       db:
