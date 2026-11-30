@@ -1,0 +1,6 @@
+# Override khusus server produksi (Azure).
+# Pakai sertifikat Let's Encrypt, bukan self-signed.
+services:
+  nginx:
+    volumes:
+      - /opt/kamar-santo/certs:/etc/nginx/certs:ro
