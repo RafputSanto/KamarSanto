@@ -8,9 +8,10 @@ on:
 permissions:
   contents: read
 
+# Run di main tidak dibatalkan agar deploy tidak terputus di tengah jalan.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   # ================= 1. SECRET SCANNING =================
@@ -214,4 +215,23 @@ jobs:
       - name: Matikan stack
         if: always()
         run: docker compose down -v
-        
+
+  # ================= 8. CONTINUOUS DEPLOYMENT =================
+  # Hanya di main, hanya setelah semua gate (termasuk DAST) lolos.
+  # Kunci CI di server dikunci forced command: hanya bisa menjalankan deploy.sh.
+  deploy:
+    name: Deploy ke Azure (produksi)
+    needs: [dast]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Siapkan kunci SSH deploy (dari GitHub Secrets)
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n'
+          
