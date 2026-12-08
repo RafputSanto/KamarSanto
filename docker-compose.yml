@@ -114,7 +114,7 @@ services:
       GF_ANALYTICS_REPORTING_ENABLED: "false"
     volumes:
       - grafana_data:/var/lib/grafana
-      - ./monitoring/prometheus:/etc/prometheus:ro
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro   # datasource + dashboard sebagai kode
     ports:
       - "127.0.0.1:3001:3000"           # hanya bisa dibuka dari laptop sendiri
     depends_on:
