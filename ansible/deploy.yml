@@ -1,0 +1,93 @@
+---
+# Deploy Kamar Santo ke produksi dengan smoke test dan rollback otomatis (rubrik 5.3).
+# Dipanggil GitHub Actions lewat SSH forced command (deploy/deploy.sh) setelah semua gate lolos.
+- name: Deploy Kamar Santo
+  hosts: kamar_santo
+  gather_facts: false
+  tasks:
+    - name: Siapkan resolusi domain lokal
+      ansible.builtin.include_tasks: tasks/hosts-entry.yml
+
+    - name: Catat versi yang sedang berjalan
+      ansible.builtin.command: git -C {{ app_dir }} rev-parse HEAD  # noqa: command-instead-of-module
+      register: prev
+      changed_when: false
+
+    - name: Tandai image yang sedang berjalan sebagai :rollback
+      ansible.builtin.shell: |
+        set -o pipefail
+        if docker image inspect kamar-santo-{{ item }}:latest > /dev/null 2>&1; then
+          docker tag kamar-santo-{{ item }}:latest kamar-santo-{{ item }}:rollback && echo tagged
+        fi
+      args:
+        executable: /bin/bash
+      loop: "{{ build_services }}"
+      register: tag_result
+      changed_when: "'tagged' in tag_result.stdout"
+
+    - name: Catat versi milik image :rollback
+      ansible.builtin.copy:
+        content: "{{ prev.stdout }}\n"
+        dest: "{{ rollback_marker }}"
+        mode: "0600"
+      when: tag_result.results | selectattr('stdout', 'search', 'tagged') | list | length > 0
+
+    - name: Deploy versi baru
+      block:
+        - name: Ambil kode terbaru dari GitHub
+          ansible.builtin.command: git -C {{ app_dir }} fetch --quiet origin main  # noqa: command-instead-of-module
+          changed_when: false
+
+        - name: Pindah ke origin/main
+          ansible.builtin.command: git -C {{ app_dir }} reset --quiet --hard origin/main  # noqa: command-instead-of-module
+          changed_when: true
+
+        - name: Catat versi baru
+          ansible.builtin.command: git -C {{ app_dir }} rev-parse HEAD  # noqa: command-instead-of-module
+          register: new
+          changed_when: false
+
+        - name: Build dan jalankan stack (tunggu semua healthy)
+          ansible.builtin.command: docker compose up -d --build --wait --wait-timeout {{ compose_wait_timeout }}
+          args:
+            chdir: "{{ app_dir }}"
+          changed_when: true
+
+        - name: Smoke test versi baru
+          ansible.builtin.include_tasks: tasks/smoke.yml
+
+        - name: Bersihkan image yang tidak terpakai
+          ansible.builtin.command: docker image prune -f
+          changed_when: true
+
+        - name: Catat rilis
+          ansible.builtin.lineinfile:
+            path: "{{ release_log }}"
+            line: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }} deploy {{ new.stdout }}"
+            create: true
+            mode: "0600"
+
+        - name: Hasil deploy
+          ansible.builtin.debug:
+            msg: "DEPLOY BERHASIL {{ prev.stdout[:7] }} -> {{ new.stdout[:7] }}"
+
+      rescue:
+        - name: Smoke test gagal, mulai rollback otomatis
+          ansible.builtin.debug:
+            msg: "SMOKE TEST GAGAL - rollback otomatis ke {{ prev.stdout[:7] }}"
+
+        - name: Rollback ke versi sebelumnya
+          ansible.builtin.include_tasks: tasks/restore.yml
+          vars:
+            restore_to: "{{ prev.stdout }}"
+
+        - name: Catat rollback
+          ansible.builtin.lineinfile:
+            path: "{{ release_log }}"
+            line: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }} auto-rollback {{ prev.stdout }}"
+            create: true
+            mode: "0600"
+
+        - name: Laporkan deploy gagal
+          ansible.builtin.fail:
+            msg: "ROLLBACK BERHASIL - deploy dibatalkan, produksi kembali ke {{ prev.stdout[:7] }}"

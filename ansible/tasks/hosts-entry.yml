@@ -1,0 +1,10 @@
+---
+# Domain produksi diarahkan ke 127.0.0.1 di VM, supaya smoke test memakai HTTPS
+# dengan verifikasi sertifikat tanpa keluar ke internet.
+- name: Arahkan domain produksi ke loopback untuk smoke test lokal
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    line: "127.0.0.1 {{ domain }}"
+    regexp: "\\s{{ domain | regex_escape }}$"
+    state: present

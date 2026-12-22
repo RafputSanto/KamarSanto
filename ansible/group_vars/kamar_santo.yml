@@ -1,0 +1,9 @@
+---
+app_dir: "{{ lookup('ansible.builtin.env', 'HOME') }}/Kamar-Santo"
+app_user: santo
+domain: kamarsanto-rafput.eastasia.cloudapp.azure.com
+build_services: [backend, frontend, nginx]
+expect_rooms: 18
+release_log: "{{ lookup('ansible.builtin.env', 'HOME') }}/.kamar-santo-releases.log"
+compose_wait_timeout: 300
+rollback_marker: "{{ lookup('ansible.builtin.env', 'HOME') }}/.kamar-santo-rollback-sha"

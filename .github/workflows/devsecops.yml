@@ -83,8 +83,15 @@ jobs:
           python-version: "3.12"
       - name: Pasang Checkov (versi dikunci)
         run: pip install checkov==3.4.6
-      - name: Pindai Dockerfile & workflow GitHub Actions
-        run: checkov -d . --framework dockerfile github_actions --compact --quiet
+      - name: Pindai Dockerfile, workflow GitHub Actions & playbook Ansible
+        run: checkov -d . --framework dockerfile github_actions ansible --compact --quiet
+      - name: Pasang ansible-lint (versi dikunci) + koleksi Ansible
+        run: |
+          pip install ansible-lint==26.11.1
+          ansible-galaxy collection install -r ansible/requirements.yml
+      - name: "Lint playbook Ansible (gate: profil production)"
+        working-directory: ansible
+        run: ansible-lint --profile production
       - name: Validasi config & alert rules Prometheus (promtool)
         run: >
           docker run --rm -v "$PWD/monitoring/prometheus:/cfg:ro"
@@ -262,6 +269,9 @@ jobs:
     needs: [dast]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
+    concurrency:
+      group: production-ops
+      cancel-in-progress: false
     steps:
       - name: Siapkan kunci SSH deploy (dari GitHub Secrets)
         env:
@@ -273,15 +283,23 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
 
-      - name: Deploy, smoke test, rollback otomatis jika gagal
+      - name: Deploy via Ansible (smoke test, rollback otomatis jika gagal)
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
           ssh -T -i ~/.ssh/deploy_key \
             -o StrictHostKeyChecking=yes \
             -o ConnectTimeout=20 -o ServerAliveInterval=30 \
-            "santo@$DEPLOY_HOST" | tee deploy.log
+            "santo@$DEPLOY_HOST" deploy | tee deploy.log
           grep -q "DEPLOY BERHASIL" deploy.log
+
+      - name: "Cek drift hardening host (Ansible --check, gate: gagal jika konfigurasi menyimpang)"
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          ssh -T -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
+            "santo@$DEPLOY_HOST" hardening-check | tee hardening.log
+          grep -q "HARDENING SESUAI" hardening.log
 
       - name: Verifikasi dari internet
         run: curl -fsS https://kamarsanto-rafput.eastasia.cloudapp.azure.com/api/health

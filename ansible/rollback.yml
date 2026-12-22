@@ -1,0 +1,49 @@
+---
+# Rollback manual ke rilis sebelumnya (rubrik 5.3). Dijalankan dari workflow "Incident Response".
+- name: Rollback produksi ke rilis sebelumnya
+  hosts: kamar_santo
+  gather_facts: false
+  tasks:
+    - name: Siapkan resolusi domain lokal
+      ansible.builtin.include_tasks: tasks/hosts-entry.yml
+
+    - name: Versi yang sedang berjalan
+      ansible.builtin.command: git -C {{ app_dir }} rev-parse HEAD  # noqa: command-instead-of-module
+      register: current
+      changed_when: false
+
+    - name: Tentukan target rollback (rilis sebelum versi berjalan, cadangan HEAD~1)
+      ansible.builtin.shell: |
+        set -o pipefail
+        target=$(awk '$2=="deploy"{print $3}' {{ release_log | quote }} 2>/dev/null | uniq \
+          | awk -v c={{ current.stdout | quote }} '$0==c{print p} {p=$0}' | tail -1)
+        [ -n "$target" ] || target=$(git -C {{ app_dir | quote }} rev-parse HEAD~1)
+        echo "$target"
+      args:
+        executable: /bin/bash
+      register: target_cmd
+      changed_when: false
+
+    - name: Simpan target
+      ansible.builtin.set_fact:
+        target: "{{ target_cmd.stdout | trim }}"
+
+    - name: Info rollback
+      ansible.builtin.debug:
+        msg: "ROLLBACK MANUAL {{ current.stdout[:7] }} -> {{ target[:7] }}"
+
+    - name: Kembalikan produksi
+      ansible.builtin.include_tasks: tasks/restore.yml
+      vars:
+        restore_to: "{{ target }}"
+
+    - name: Catat rollback
+      ansible.builtin.lineinfile:
+        path: "{{ release_log }}"
+        line: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }} rollback {{ target }}"
+        create: true
+        mode: "0600"
+
+    - name: Hasil rollback
+      ansible.builtin.debug:
+        msg: "ROLLBACK BERHASIL - produksi kembali ke {{ target[:7] }}"

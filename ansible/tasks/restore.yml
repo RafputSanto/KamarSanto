@@ -1,0 +1,45 @@
+---
+# Kembalikan produksi ke commit restore_to.
+# Jika image :rollback memang milik commit tersebut, dipakai langsung (tanpa build, MTTR kecil);
+# jika tidak, image dibangun ulang dari kode commit tersebut.
+- name: "Kembalikan kode ke versi {{ restore_to[:7] }}"
+  ansible.builtin.command: git -C {{ app_dir }} reset --quiet --hard {{ restore_to }}  # noqa: command-instead-of-module
+  changed_when: true
+
+- name: Baca versi milik image :rollback
+  ansible.builtin.slurp:
+    src: "{{ rollback_marker }}"
+  register: marker
+  failed_when: false
+
+- name: Cek image :rollback yang tersedia
+  ansible.builtin.command: docker image inspect kamar-santo-{{ item }}:rollback
+  loop: "{{ build_services }}"
+  register: rb_images
+  changed_when: false
+  failed_when: false
+
+- name: Tentukan cara pemulihan
+  ansible.builtin.set_fact:
+    use_rollback_images: >-
+      {{ (marker.content is defined and (marker.content | b64decode | trim) == restore_to)
+         and (rb_images.results | selectattr('rc', 'equalto', 0) | list | length) == (build_services | length) }}
+
+- name: Pasang kembali image :rollback sebagai :latest
+  ansible.builtin.command: docker tag kamar-santo-{{ item }}:rollback kamar-santo-{{ item }}:latest
+  loop: "{{ build_services }}"
+  when: use_rollback_images | bool
+  changed_when: true
+
+- name: "Jalankan stack versi {{ restore_to[:7] }}"
+  ansible.builtin.command: >-
+    docker compose up -d --wait --wait-timeout {{ compose_wait_timeout }}
+    {{ '--no-build' if use_rollback_images | bool else '--build' }}
+  args:
+    chdir: "{{ app_dir }}"
+  changed_when: true
+
+- name: Smoke test setelah pemulihan
+  ansible.builtin.include_tasks: smoke.yml
+  vars:
+    smoke_expect_rooms: 18

@@ -1,0 +1,18 @@
+---
+# Smoke test endpoint utama lewat Nginx (HTTPS asli, sertifikat diverifikasi).
+- name: "Smoke test: endpoint utama harus 200"
+  ansible.builtin.uri:
+    url: "https://{{ domain }}{{ item }}"
+    return_content: true
+    status_code: 200
+  register: smoke
+  loop: [/api/health, /api/rooms/plans, /api/rooms]
+  retries: 5
+  delay: 3
+  until: smoke.status == 200
+
+- name: "Smoke test: jumlah kamar harus {{ smoke_expect_rooms | default(expect_rooms) }}"
+  ansible.builtin.assert:
+    that: (smoke.results[-1].json | length) == (smoke_expect_rooms | default(expect_rooms) | int)
+    fail_msg: "Jumlah kamar {{ smoke.results[-1].json | length }}, seharusnya {{ smoke_expect_rooms | default(expect_rooms) }}"
+    success_msg: "Jumlah kamar {{ smoke.results[-1].json | length }} sesuai"

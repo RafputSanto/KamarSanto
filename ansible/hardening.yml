@@ -1,0 +1,155 @@
+---
+# Hardening host VM produksi sebagai kode (rubrik 3.2, CIS Benchmark Ubuntu 24.04 & Docker).
+# Terapkan:            ansible-playbook hardening.yml
+# Cek drift (CI/IR):   ansible-playbook hardening.yml --check --diff   -> changed=0 berarti sesuai
+- name: Hardening host Kamar Santo
+  hosts: kamar_santo
+  gather_facts: false
+  become: true
+  handlers:
+    - name: Validasi dan muat ulang SSH
+      ansible.builtin.shell: /usr/sbin/sshd -t && systemctl reload ssh
+      changed_when: true
+
+    - name: Muat ulang sysctl
+      ansible.builtin.command: sysctl --system
+      changed_when: true
+
+    - name: Restart fail2ban
+      ansible.builtin.service:
+        name: fail2ban
+        state: restarted
+
+    - name: Restart Docker
+      ansible.builtin.service:
+        name: docker
+        state: restarted
+
+  tasks:
+    - name: Paket keamanan terpasang (CIS 1.9, 4.1, 5.1)
+      ansible.builtin.apt:
+        name: [ufw, fail2ban, unattended-upgrades]
+        state: present
+        update_cache: "{{ not ansible_check_mode }}"   # mode --check: jangan hitung refresh cache sebagai drift
+        cache_valid_time: 86400
+
+    # ---------- SSH ----------
+    - name: Konfigurasi hardening SSH
+      ansible.builtin.template:
+        src: templates/99-hardening.conf.j2
+        dest: /etc/ssh/sshd_config.d/99-hardening.conf
+        owner: root
+        group: root
+        mode: "0600"
+      notify: Validasi dan muat ulang SSH
+
+    - name: Izin file konfigurasi SSH utama (CIS 5.1.1)
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config
+        owner: root
+        group: root
+        mode: "0600"
+
+    # ---------- Firewall ----------
+    - name: UFW tolak semua koneksi masuk secara default (CIS 4.2)
+      community.general.ufw:
+        default: deny
+        direction: incoming
+
+    - name: UFW izinkan koneksi keluar
+      community.general.ufw:
+        default: allow
+        direction: outgoing
+
+    - name: UFW izinkan hanya SSH, HTTP, HTTPS
+      community.general.ufw:
+        rule: allow
+        port: "{{ item }}"
+        proto: tcp
+      loop: ["22", "80", "443"]
+
+    - name: UFW aktif dengan logging
+      community.general.ufw:
+        state: enabled
+        logging: "low"
+
+    # ---------- Brute force ----------
+    - name: Jail fail2ban untuk sshd
+      ansible.builtin.copy:
+        dest: /etc/fail2ban/jail.d/sshd-hardening.local
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Dikelola Ansible (hardening.yml)
+          [sshd]
+          enabled  = true
+          maxretry = 5
+          findtime = 10m
+          bantime  = 1h
+      notify: Restart fail2ban
+
+    - name: Layanan fail2ban aktif
+      ansible.builtin.service:
+        name: fail2ban
+        state: started
+        enabled: true
+
+    # ---------- Patch otomatis ----------
+    - name: Pembaruan keamanan otomatis (CIS 1.9)
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+
+    # ---------- Kernel ----------
+    - name: Parameter jaringan kernel (CIS 3.3)
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/60-kamar-santo-hardening.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Dikelola Ansible (hardening.yml). ip_forward tetap dikelola Docker.
+          net.ipv4.conf.all.accept_redirects = 0
+          net.ipv4.conf.default.accept_redirects = 0
+          net.ipv4.conf.all.send_redirects = 0
+          net.ipv4.conf.default.send_redirects = 0
+          net.ipv4.conf.all.accept_source_route = 0
+          net.ipv4.conf.default.accept_source_route = 0
+          net.ipv4.conf.all.log_martians = 1
+          net.ipv4.icmp_echo_ignore_broadcasts = 1
+          net.ipv4.icmp_ignore_bogus_error_responses = 1
+          net.ipv4.tcp_syncookies = 1
+          net.ipv6.conf.all.accept_redirects = 0
+          net.ipv6.conf.default.accept_redirects = 0
+      notify: Muat ulang sysctl
+
+    # ---------- Docker daemon ----------
+    - name: Konfigurasi daemon Docker (CIS Docker 2.x)
+      ansible.builtin.copy:
+        dest: /etc/docker/daemon.json
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          {
+            "icc": false,
+            "live-restore": true,
+            "no-new-privileges": true,
+            "log-driver": "json-file",
+            "log-opts": { "max-size": "10m", "max-file": "3" }
+          }
+      notify: Restart Docker
+
+    # ---------- Secret aplikasi ----------
+    - name: File .env hanya bisa dibaca pemiliknya
+      ansible.builtin.file:
+        path: "{{ app_dir }}/.env"
+        owner: "{{ app_user }}"
+        group: "{{ app_user }}"
+        mode: "0600"

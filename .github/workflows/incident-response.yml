@@ -1,0 +1,73 @@
+name: Incident Response (Ansible)
+
+# Tombol penanganan insiden produksi (rubrik 5.3). Semua aksi dijalankan oleh playbook Ansible di VM
+# lewat kunci SSH yang dibatasi forced command, jadi workflow ini hanya bisa memicu aksi yang diizinkan.
+on:
+  workflow_dispatch:
+    # checkov:skip=CKV_GHA_7: input hanya pilihan tetap (choice) untuk aksi operasional, tidak memengaruhi build; di server divalidasi lagi oleh whitelist forced command
+    inputs:
+      action:
+        description: "Aksi"
+        type: choice
+        required: true
+        default: verify
+        options:
+          - verify                  # cek status kontainer + smoke test (langkah pertama runbook)
+          - rollback                # kembalikan produksi ke rilis sebelumnya
+          - simulate-failed-deploy  # uji rollback otomatis: smoke test sengaja gagal
+          - hardening-check         # cek drift konfigurasi hardening host
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-ops
+  cancel-in-progress: false
+
+jobs:
+  respond:
+    name: "IR: ${{ inputs.action }}"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Siapkan kunci SSH (dari GitHub Secrets)
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: "Jalankan aksi: ${{ inputs.action }}"
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          set +e
+          start=$(date +%s)
+          ssh -T -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=20 -o ServerAliveInterval=30 \
+            "santo@$DEPLOY_HOST" "$ACTION" | tee ir.log
+          rc=${PIPESTATUS[0]}
+          echo "Durasi: $(( $(date +%s) - start )) detik, exit code: $rc"
+          case "$ACTION" in
+            verify)                 grep -q "VERIFIKASI BERHASIL" ir.log ;;
+            rollback)               grep -q "ROLLBACK BERHASIL" ir.log ;;
+            simulate-failed-deploy) [ "$rc" -ne 0 ] && grep -q "ROLLBACK BERHASIL" ir.log ;;
+            hardening-check)        grep -q "HARDENING SESUAI" ir.log ;;
+          esac
+
+      - name: Verifikasi produksi dari internet
+        run: curl -fsS https://kamarsanto-rafput.eastasia.cloudapp.azure.com/api/health
+
+      - name: Unggah log insiden
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: incident-response-${{ inputs.action }}
+          path: ir.log
+
+      - name: Hapus kunci dari runner
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

@@ -1,0 +1,32 @@
+---
+# Pemeriksaan kesehatan produksi tanpa mengubah apa pun (langkah pertama runbook insiden).
+- name: Verifikasi produksi
+  hosts: kamar_santo
+  gather_facts: false
+  tasks:
+    - name: Status kontainer
+      ansible.builtin.command: docker compose ps --format "table {{ '{{' }}.Service{{ '}}' }}\t{{ '{{' }}.Status{{ '}}' }}"
+      args:
+        chdir: "{{ app_dir }}"
+      register: ps
+      changed_when: false
+
+    - name: Tampilkan status kontainer
+      ansible.builtin.debug:
+        var: ps.stdout_lines
+
+    - name: Versi yang berjalan
+      ansible.builtin.command: git -C {{ app_dir }} log -1 --format=%h_%s  # noqa: command-instead-of-module
+      register: ver
+      changed_when: false
+
+    - name: Tampilkan versi
+      ansible.builtin.debug:
+        msg: "Versi produksi: {{ ver.stdout }}"
+
+    - name: Smoke test
+      ansible.builtin.include_tasks: tasks/smoke.yml
+
+    - name: Hasil verifikasi
+      ansible.builtin.debug:
+        msg: "VERIFIKASI BERHASIL"
