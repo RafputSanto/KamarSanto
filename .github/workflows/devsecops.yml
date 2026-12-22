@@ -149,12 +149,26 @@ jobs:
           ./trivy image --scanners vuln,secret
           --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
           kamar-santo-${{ matrix.service }}:ci
-      - name: Unggah laporan Trivy
+      - name: "Lint Dockerfile (hadolint, gate: gagal jika ada temuan level error)"
+        run: docker run --rm -i hadolint/hadolint:v2.17.0 hadolint --failure-threshold error - < ${{ matrix.service }}/Dockerfile
+      - name: Pasang Syft & Grype (versi dikunci, checksum diverifikasi installer resmi)
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/v1.58.0/install.sh | sh -s -- -b "$HOME/.local/bin" v1.58.0
+          curl -sSfL https://raw.githubusercontent.com/anchore/grype/v0.124.0/install.sh | sh -s -- -b "$HOME/.local/bin" v0.124.0
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: SBOM image (Syft, format SPDX)
+        run: syft kamar-santo-${{ matrix.service }}:ci -o spdx-json=sbom-${{ matrix.service }}.spdx.json
+      - name: "Scanner kedua (Grype dari SBOM, gate: gagal jika ada HIGH/CRITICAL yang sudah ada perbaikannya)"
+        run: grype sbom:sbom-${{ matrix.service }}.spdx.json --only-fixed --fail-on high
+      - name: Unggah laporan Trivy & SBOM
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: trivy-${{ matrix.service }}
-          path: trivy-${{ matrix.service }}.txt
+          path: |
+            trivy-${{ matrix.service }}.txt
+            sbom-${{ matrix.service }}.spdx.json
 
   # ================= 7. SMOKE TEST + DAST =================
   dast:
@@ -196,6 +210,26 @@ jobs:
       # Network & Cloud Security (rubrik 3.3): buktikan segmentasi jaringan benar-benar berlaku.
       - name: "Uji segmentasi jaringan Docker (gate: gagal jika ada jalur bocor)"
         run: bash security/network-segmentation-test.sh
+
+      # Container Security (rubrik 3.1): hardening runtime sesuai CIS Docker Benchmark.
+      - name: "Uji hardening container (CIS Docker Benchmark bagian 4-5, gate)"
+        run: bash security/container-hardening-check.sh
+
+      - name: CIS Docker Benchmark lengkap (docker-bench-security, laporan)
+        continue-on-error: true
+        run: |
+          git clone --quiet --depth 1 --branch v1.6.1 https://github.com/docker/docker-bench-security.git /tmp/dbs
+          cd /tmp/dbs
+          sudo bash docker-bench-security.sh -b -c container_images,container_runtime -i kamar-santo -l "$GITHUB_WORKSPACE/docker-bench.log" > /dev/null
+          grep -E '^\[(PASS|WARN|INFO|NOTE)\]|Score|Checks' "$GITHUB_WORKSPACE/docker-bench.log" | tail -80
+
+      - name: Unggah laporan CIS Docker Benchmark
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: cis-docker-benchmark
+          path: docker-bench.log
+          if-no-files-found: ignore
 
       - name: "ZAP baseline scan (gate: gagal jika ada FAIL)"
         run: |

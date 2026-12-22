@@ -1,10 +1,15 @@
 name: kamar-santo
 
+# Hardening container (CIS Docker Benchmark bagian 5) diterapkan ke semua layanan:
+# non-root, cap_drop ALL, no-new-privileges, batas memori/CPU/pids, read-only bila memungkinkan.
+# Diverifikasi otomatis di pipeline oleh security/container-hardening-check.sh.
+
 services:
   # ---------- Database ----------
   db:
     image: postgres:17-alpine
     restart: unless-stopped
+    user: "70:70"                       # langsung sebagai user postgres, tanpa langkah root
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -13,12 +18,20 @@ services:
       - db_data:/var/lib/postgresql/data
       - ./db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     networks:
-      - db_net
+      db_net:
+        ipv4_address: 172.28.30.40
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
       retries: 10
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 200
 
   # ---------- Backend API ----------
   backend:
@@ -36,9 +49,11 @@ services:
       db:
         condition: service_healthy
     networks:
-      - app_net
-      - db_net
-    # tidak ada "ports:" lagi -> hanya bisa dijangkau lewat Nginx
+      app_net:
+        ipv4_address: 172.28.20.30
+      db_net:
+        ipv4_address: 172.28.30.30
+    # tidak ada "ports:" -> hanya bisa dijangkau lewat Nginx
     read_only: true
     tmpfs:
       - /tmp
@@ -46,6 +61,9 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    mem_limit: 384m
+    cpus: 1.0
+    pids_limit: 200
 
   # ---------- Frontend Next.js ----------
   frontend:
@@ -53,11 +71,16 @@ services:
     image: kamar-santo-frontend
     restart: unless-stopped
     networks:
-      - app_net
+      app_net:
+        ipv4_address: 172.28.20.20
+    # tidak read-only: Next.js menulis cache halaman (ISR) ke folder .next (risiko diterima, lihat laporan)
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
+    mem_limit: 384m
+    cpus: 1.0
+    pids_limit: 200
 
   # ---------- Nginx: satu-satunya pintu masuk ----------
   nginx:
@@ -73,10 +96,17 @@ services:
       frontend:
         condition: service_healthy
     networks:
-      - edge_net
-      - app_net
+      edge_net:
+        ipv4_address: 172.28.10.10
+      app_net:
+        ipv4_address: 172.28.20.10
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 100
 
   # ---------- Monitoring: Prometheus ----------
   prometheus:
@@ -90,18 +120,23 @@ services:
       - ./monitoring/prometheus:/etc/prometheus:ro
       - prom_data:/prometheus
     ports:
-      - "127.0.0.1:9090:9090"           # hanya bisa dibuka dari laptop sendiri
+      - "127.0.0.1:9090:9090"           # hanya bisa dibuka dari laptop sendiri (SSH tunnel)
     depends_on:
       backend:
         condition: service_healthy
     networks:
-      - app_net                         # untuk scrape backend:8080/metrics
-      - monitor_net                     # untuk diakses Grafana
+      app_net:                          # untuk scrape backend:8080/metrics
+        ipv4_address: 172.28.20.40
+      monitor_net:                      # untuk diakses Grafana
+        ipv4_address: 172.28.40.10
     read_only: true
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 0.5
+    pids_limit: 100
 
   # ---------- Monitoring: Grafana ----------
   grafana:
@@ -116,26 +151,42 @@ services:
       - grafana_data:/var/lib/grafana
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro   # datasource + dashboard sebagai kode
     ports:
-      - "127.0.0.1:3001:3000"           # hanya bisa dibuka dari laptop sendiri
+      - "127.0.0.1:3001:3000"           # hanya bisa dibuka dari laptop sendiri (SSH tunnel)
     depends_on:
       - prometheus
     networks:
-      - monitor_net                     # tidak bisa menyentuh backend/db langsung
+      monitor_net:                      # tidak bisa menyentuh backend/db langsung
+        ipv4_address: 172.28.40.20
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 0.5
+    pids_limit: 200
 
+# Subnet tetap per jaringan (sesuai tabel Pengalamatan IP di laporan)
 networks:
   edge_net:            # jaringan menghadap luar, hanya Nginx
+    ipam:
+      config:
+        - subnet: 172.28.10.0/24
   app_net:
     internal: true     # Nginx <-> frontend <-> backend, tanpa akses internet
+    ipam:
+      config:
+        - subnet: 172.28.20.0/24
   db_net:
     internal: true     # backend <-> database, tanpa akses internet
+    ipam:
+      config:
+        - subnet: 172.28.30.0/24
   monitor_net:         # Prometheus <-> Grafana (+ UI lokal di 127.0.0.1)
+    ipam:
+      config:
+        - subnet: 172.28.40.0/24
 
 volumes:
   db_data:
   prom_data:
   grafana_data:
-  

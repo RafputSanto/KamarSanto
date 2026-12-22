@@ -27,12 +27,12 @@ RUN apk upgrade --no-cache \
 COPY --from=build /app/dist ./dist
 
 # Jalan sebagai user biasa, bukan root (Ancaman #15)
-USER node
+USER 1000:1000
 
 EXPOSE 8080
 
 # Docker mengecek kesehatan container secara berkala
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:8080/api/health || exit 1
+  CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
 
 CMD ["node", "dist/server.js"]
