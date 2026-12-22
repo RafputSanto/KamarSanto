@@ -193,6 +193,10 @@ jobs:
           echo "Jumlah kamar: $rooms"
           [ "$rooms" -eq 18 ] || { echo "GAGAL: jumlah kamar $rooms, seharusnya 18"; exit 1; }
 
+      # Network & Cloud Security (rubrik 3.3): buktikan segmentasi jaringan benar-benar berlaku.
+      - name: "Uji segmentasi jaringan Docker (gate: gagal jika ada jalur bocor)"
+        run: bash security/network-segmentation-test.sh
+
       - name: "ZAP baseline scan (gate: gagal jika ada FAIL)"
         run: |
           mkdir -p zap && chmod 777 zap
@@ -252,3 +256,25 @@ jobs:
         if: always()
         run: rm -f ~/.ssh/deploy_key
         
+
+  # ================= 9. NETWORK & CLOUD SECURITY (produksi) =================
+  # Setelah deploy, pindai server produksi dari internet: firewall (NSG + UFW), SSH, TLS, header.
+  network-scan:
+    name: Network & cloud scan (produksi)
+    needs: [deploy]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Pasang nmap
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nmap
+      - name: "Uji perimeter (gate: gagal jika ada port/konfigurasi yang bocor)"
+        run: bash security/network-perimeter-scan.sh kamarsanto-rafput.eastasia.cloudapp.azure.com | tee network-scan.txt
+      - name: Unggah hasil scan
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: network-scan
+          path: |
+            network-scan.txt
+            tls.txt
+            scan.gnmap

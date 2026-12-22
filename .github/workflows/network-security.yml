@@ -1,0 +1,29 @@
+name: Network & Cloud Security Scan
+
+# Pemindaian perimeter produksi yang bisa dijalankan kapan saja (tombol "Run workflow"),
+# misalnya untuk demo atau setelah mengubah aturan NSG / UFW.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  perimeter:
+    name: Pindai perimeter produksi
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Pasang nmap
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq nmap
+      - name: "Uji perimeter (gate: gagal jika ada port/konfigurasi yang bocor)"
+        run: bash security/network-perimeter-scan.sh kamarsanto-rafput.eastasia.cloudapp.azure.com | tee network-scan.txt
+      - name: Unggah hasil scan
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: network-scan
+          path: |
+            network-scan.txt
+            tls.txt
+            scan.gnmap
